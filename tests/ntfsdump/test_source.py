@@ -152,6 +152,83 @@ def test_resolve_vmware_directory_without_vmx_or_vmsd(tmp_path: Path):
     img_info.close()
 
 
+@pytest.mark.parametrize('source_name, snapshot, expected', [
+    ('B.VMX', '1', 'B-old.vmdk'),
+    ('B.vmsd', None, 'B-current.vmdk'),
+])
+def test_explicit_vmware_file_selects_matching_vm(
+    tmp_path, source_name, snapshot, expected
+):
+    for name in ('A', 'B'):
+        for state in ('current', 'old'):
+            disk = f'{name}-{state}.vmdk'
+            _write_vmdk(tmp_path, disk, sectors=32 if disk == expected else 16)
+        (tmp_path / f'{name}.VMX').write_text(
+            f'scsi0:0.fileName = "{name}-current.vmdk"\n'
+        )
+        (tmp_path / f'{name}.vmsd').write_text(
+            'snapshot0.uid = "1"\nsnapshot0.numDisks = "1"\n'
+            f'snapshot0.disk0.fileName = "{name}-old.vmdk"\n'
+        )
+
+    source = SourceResolver().resolve(tmp_path / source_name, snapshot=snapshot)
+
+    assert source.vm.vmx_path == tmp_path / 'B.VMX'
+    assert source.vm.vmsd_path == tmp_path / 'B.vmsd'
+    assert [disk.path for disk in source.disks] == [tmp_path / expected]
+    image = source.get_img_info()
+    try:
+        assert image.get_size() == 32 * SECTOR
+    finally:
+        image.close()
+
+
+@pytest.mark.parametrize('names', [
+    ('A.vmx', 'B.vmx'),
+    ('A.vmsd', 'B.vmsd'),
+    ('A.vmx', 'B.vmsd'),
+    ('A.vmx', 'A.vmsd', 'B.vmx', 'B.vmsd'),
+])
+def test_ambiguous_vmware_directory_reports_candidates(tmp_path, names):
+    for filename in names:
+        (tmp_path / filename).touch()
+
+    with pytest.raises(NtfsDumpError, match='Ambiguous') as exc:
+        SourceResolver().resolve(tmp_path)
+
+    for filename in names:
+        assert filename in str(exc.value)
+
+
+@pytest.mark.parametrize('source_name', ['A.vmx', 'B.vmsd'])
+def test_explicit_metadata_never_pairs_with_another_vm(tmp_path, source_name):
+    (tmp_path / 'A.vmx').touch()
+    (tmp_path / 'B.vmsd').touch()
+
+    with pytest.raises(NtfsDumpError, match='Ambiguous') as exc:
+        SourceResolver().resolve(tmp_path / source_name)
+
+    assert 'A.vmx' in str(exc.value)
+    assert 'B.vmsd' in str(exc.value)
+
+
+@pytest.mark.parametrize('name', ['B.vmx', 'B.vmsd'])
+def test_vmware_metadata_never_falls_back_to_unrelated_descriptor(tmp_path, name):
+    _write_vmdk(tmp_path, 'A.vmdk')
+    metadata = tmp_path / name
+    metadata.write_text(
+        'snapshot0.uid = "1"\nsnapshot0.numDisks = "1"\n'
+        'snapshot0.disk0.fileName = "B-old.vmdk"\n'
+    )
+
+    source = SourceResolver().resolve(metadata)
+
+    with pytest.raises(NtfsDumpError, match='No VMware virtual disks'):
+        source.vm.resolve_disk()
+    if name.endswith('.vmsd'):
+        assert source.vm.resolve_disk(snapshot='1') == tmp_path / 'B-old.vmdk'
+
+
 def test_snapshot_option_rejected_for_plain_file(tmp_path: Path):
     image = tmp_path / 'evidence.raw'
     image.write_bytes(b'\x00' * 8192)

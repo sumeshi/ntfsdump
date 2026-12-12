@@ -257,29 +257,58 @@ class VmwareVM:
         vmsd_path: Optional[Path] = None,
     ):
         self.directory = Path(directory)
-        self.vmx_path = Path(vmx_path) if vmx_path else self._find(".vmx")
-        self.vmsd_path = Path(vmsd_path) if vmsd_path else self._find(".vmsd")
+        self.vmx_path, self.vmsd_path = self._metadata_paths(vmx_path, vmsd_path)
 
         self.disks: List[VirtualDiskInfo] = (
             parse_vmx(self.vmx_path) if self.vmx_path else []
         )
-        if not self.disks:
+        if self.vmx_path is None and self.vmsd_path is None:
+            # A loose descriptor can belong to an entirely different VM.
             self.disks = discover_vmdk_disks(self.directory)
         self.snapshots: List[SnapshotInfo] = (
             parse_vmsd(self.vmsd_path) if self.vmsd_path else []
         )
         self.current_uid = self._parse_current_uid()
 
-    def _find(self, suffix: str) -> Optional[Path]:
-        if not self.directory.is_dir():
-            return None
-        for entry in sorted(self.directory.iterdir()):
-            if (
-                entry.suffix.lower() == suffix
-                and confined_image_path(self.directory, entry.name).is_file()
-            ):
-                return entry
-        return None
+    def _metadata_paths(
+        self, vmx_path: Optional[Path], vmsd_path: Optional[Path]
+    ) -> tuple[Optional[Path], Optional[Path]]:
+        """Pair metadata by basename, never by directory listing order."""
+        entries = sorted(self.directory.iterdir()) if self.directory.is_dir() else []
+        candidates = [
+            entry
+            for entry in entries
+            if entry.suffix.lower() in (".vmx", ".vmsd")
+            and confined_image_path(self.directory, entry.name).is_file()
+        ]
+
+        def select(
+            suffix: str, path: Optional[Path], partner: Optional[Path]
+        ) -> Optional[Path]:
+            if path is not None:
+                return Path(path)
+            files = [entry for entry in candidates if entry.suffix.lower() == suffix]
+            if not files:
+                return None
+            if partner is not None:
+                stem = Path(partner).stem
+                files = [entry for entry in files if entry.stem == stem]
+            if len(files) != 1:
+                raise NtfsDumpError(
+                    "Ambiguous VMware metadata: "
+                    + ", ".join(entry.name for entry in candidates)
+                    + ". Select a VMX or VMSD with a matching basename."
+                )
+            return files[0]
+
+        vmx = select(".vmx", vmx_path, vmsd_path)
+        vmsd = select(".vmsd", vmsd_path, vmx_path)
+        if vmx and vmsd and vmx.stem != vmsd.stem:
+            raise NtfsDumpError(
+                f"Ambiguous VMware metadata: {vmx.name}, {vmsd.name}. "
+                "VMX and VMSD basenames must match."
+            )
+        return vmx, vmsd
 
     def _parse_current_uid(self) -> Optional[str]:
         if not self.vmsd_path:

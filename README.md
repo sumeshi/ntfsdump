@@ -159,6 +159,12 @@ ntfsdump -o ./dump image.raw '/Users/Alice/AppData/Roaming/Microsoft/Windows/Rec
 
 `ntfsdump` can read the NTFS volume **as it was at a specific VMware snapshot**, directly from the delta VMDK chain — without reverting the VM, cloning disks, or merging snapshots.
 
+In a shared folder, specify the VM explicitly, for example `./VMs/B.vmx`
+or `./VMs/B.vmsd`. The two files must have the same basename. Ambiguous
+directories report the candidate filenames. A standalone VMSD can supply
+snapshot disks. For the current state, select a VMX or the VMDK itself.
+Automatic discovery of loose VMDKs applies only to folders without VM metadata.
+
 First, list the snapshots recorded in the VM's `VMSD` metadata:
 
 ```bash
