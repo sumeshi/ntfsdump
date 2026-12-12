@@ -7,6 +7,7 @@ from typing import List, Optional
 from ntfsdump.errors import NtfsDumpError
 from ntfsdump.logger import get_logger
 from ntfsdump.output_names import output_name, output_tree
+from ntfsdump.references import MftReference
 from ntfsdump.sparse import SparseWriter
 
 logger = get_logger()
@@ -242,13 +243,20 @@ class NtfsVolume:
 
     def dump_files(
         self,
-        query: str,
+        query: str | MftReference,
         destination_path: Path,
         flat: bool = False,
         output_file: bool = False,
     ) -> None:
-        query = self.__clean_query(query)
         file_output = output_file or destination_path.is_file()
+        if isinstance(query, MftReference):
+            file, attribute = query.open_data(self.fs_info)
+            self.__dump_file(
+                file, query.path, destination_path, flat, file_output, attribute
+            )
+            return
+
+        query = self.__clean_query(query)
 
         if query.endswith(".*"):
             if file_output:
@@ -317,7 +325,13 @@ class NtfsVolume:
             )
 
     def __dump_file(
-        self, f, query: str, destination_path: Path, flat: bool, file_output: bool
+        self,
+        f,
+        query: str,
+        destination_path: Path,
+        flat: bool,
+        file_output: bool,
+        data_attribute=None,
     ) -> None:
         meta = f.info.meta
         if meta is None:
@@ -327,16 +341,13 @@ class NtfsVolume:
         mft_entry = meta.addr
         filename = PurePosixPath(query).name
 
-        # Alternate Data Stream
-        if ":" in filename:
+        by_reference = data_attribute is not None
+        if not by_reference and ":" in filename:
             _, ads_name = query.split(":", 1)
-            ads_attribute = self.__find_ads_attribute(f, ads_name)
-            if ads_attribute is None:
+            data_attribute = self.__find_ads_attribute(f, ads_name)
+            if data_attribute is None:
                 raise NtfsDumpError(f"Alternate data stream was not found: {query}")
-            size = ads_attribute.info.size
-        else:
-            ads_attribute = None
-            size = meta.size
+        size = data_attribute.info.size if data_attribute is not None else meta.size
 
         # Flat mode joins the whole directory path into the filename
         # (e.g. "/Windows/System32/cmd.exe" -> "Windows_System32_cmd.exe")
@@ -361,9 +372,11 @@ class NtfsVolume:
 
         logger.ensure_not_output(target)
         logger.log(f"[query] {query}", "system")
+        if by_reference:
+            logger.log(f"[mft] entry={mft_entry}, sequence={meta.seq}", "system")
 
         try:
-            self.__write_stream(f, target, size, ads_attribute)
+            self.__write_stream(f, target, size, data_attribute)
 
         except IsADirectoryError:
             raise NtfsDumpError(

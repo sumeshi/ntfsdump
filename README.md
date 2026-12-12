@@ -92,6 +92,7 @@ vm.vmsd
 - `--log [FILE]`: Enable logging. Optionally specify a log file path.
 - `--output`, `-o`: Output directory (default: current directory). An existing file is used as a file output.
 - `--output-file`: Save one file or ADS to the path given by `-o`, including a new filename.
+- `--from-ntfsfind`: Read MFT references from standard input using `ntfsfind --output-format ntfsdump`. Omit positional paths.
 
 In directory output, conflicting filenames receive a unique suffix. Generated
 names that exceed the destination's component limit are shortened with a
@@ -236,16 +237,33 @@ subdirectories; symlinks and junctions are not followed. VMX/VMSD disk reference
 must stay within the VM directory. Update copied metadata to use local paths
 when necessary.
 
-Using with [ntfsfind](https://github.com/sumeshi/ntfsfind) over standard input (pipe):
+#### Extracting search results from [ntfsfind](https://github.com/sumeshi/ntfsfind)
+
+For a path-only pipe, limit the search to allocated files. A deleted path can
+now point to a different file. Plain text carries no MFT identity.
 
 ```bash
-ntfsfind ./image.raw '.*\.evtx' | ntfsdump -o ./dump ./image.raw
+ntfsfind --allocated-only --files-only ./image.raw '\.evtx$' | ntfsdump -o ./dump ./image.raw
 ```
 
-*Note: Any absolute path (starting with `/` or `\`) passed over stdin via tools like `ntfsfind` will automatically be cleaned, and the folder hierarchy will be rebuilt faithfully inside your local output directory (`./dump/Windows/System32/winevt/Logs/System.evtx`).*
+With matching versions of both tools, use MFT references to extract specific
+records, including deleted ones. Choose the same image, volume, disk and
+snapshot in both commands. Entry numbers are local to a volume.
 
-Standard input removes only the line ending; spaces in file and stream names
-are preserved.
+```bash
+ntfsfind --deleted-only --files-only --output-format ntfsdump ./image.raw '\.evtx$' \
+  | ntfsdump --from-ntfsfind -o ./dump ./image.raw
+```
+
+This mode opens each MFT entry directly, checks the sequence number and
+allocation state, and reads the selected `$DATA` stream. The path determines
+the output name only. A mismatch or missing stream stops extraction, keeping
+any previously completed files. Deleted data may already have been overwritten.
+Directories require an explicit named data stream. For recursive directory
+extraction, supply a path instead.
+
+Plain path input preserves spaces in filenames and stream names. By default
+ntfsdump recreates the folder hierarchy under the output directory.
 
 #### Hyper-V checkpoints (VHDX/AVHDX)
 

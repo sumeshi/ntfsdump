@@ -1,16 +1,17 @@
 # coding: utf-8
 from pathlib import Path
-from typing import Optional, Union
+from typing import Optional, Sequence, Union
 
 from ntfsdump.image import ImageFile
 from ntfsdump.image_paths import ensure_distinct_output
 from ntfsdump.logger import MetaData, get_logger
 from ntfsdump.errors import NtfsDumpError
+from ntfsdump.references import MftReference
 
 
 def ntfsdump(
     source: Union[str, Path],
-    paths: list[str],
+    paths: Sequence[str | MftReference],
     output: Union[str, Path] = ".",
     volume: Optional[int] = None,
     image_format: Optional[str] = None,
@@ -24,7 +25,7 @@ def ntfsdump(
 
     Args:
         source (Union[str, Path]): disk image file, VMware VM directory, VMX or VMSD.
-        paths (list[str]): query paths to extract.
+        paths: query paths or ntfsfind MFT references to extract.
         output (Union[str, Path], optional): output directory or file path.
             Defaults to ".".
         volume (Optional[int], optional): target NTFS volume number. Defaults to None.

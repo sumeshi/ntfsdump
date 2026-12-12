@@ -10,6 +10,7 @@ from ntfsdump.errors import NtfsDumpError
 from ntfsdump.formats import VALID_IMAGE_FORMATS
 from ntfsdump.formats.vmdk import probe_media_size
 from ntfsdump.logger import AUTO_LOG, MetaData, configure_logging, get_logger
+from ntfsdump.references import MftReference
 from ntfsdump.sources import SourceResolver, VmwareSource
 from ntfsdump.vmware import (
     NO_DISKS_MESSAGE,
@@ -59,6 +60,14 @@ def create_parser() -> argparse.ArgumentParser:
         "-q",
         action="store_true",
         help="suppress standard output. Errors are still written to stderr.",
+    )
+    parser.add_argument(
+        "--from-ntfsfind",
+        action="store_true",
+        help=(
+            "read MFT references on stdin from ntfsfind --output-format ntfsdump. "
+            "Use the same image, volume, disk and snapshot."
+        ),
     )
     parser.add_argument(
         "--flat",
@@ -275,7 +284,16 @@ def _run(args) -> None:
         _print_disks(resolved)
         return
 
-    paths = _collect_paths(args)
+    paths: Sequence[str | MftReference]
+    if args.from_ntfsfind:
+        if args.paths or sys.stdin is None or sys.stdin.isatty():
+            raise NtfsDumpError("--from-ntfsfind requires piped references only.")
+        paths = [
+            MftReference.parse(line, number)
+            for number, line in enumerate(sys.stdin, start=1)
+        ]
+    else:
+        paths = _collect_paths(args)
     if not paths:
         raise NtfsDumpError("No path was given to extract.")
 
