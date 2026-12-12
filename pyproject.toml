@@ -23,6 +23,9 @@ build-backend = "hatchling.build"
 [tool.hatch.version]
 path = "src/ntfsdump/__about__.py"
 
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/ntfsdump/__about__.py" }]
+
 [project.urls]
 Homepage = "https://github.com/sumeshi/ntfsdump"
 Repository = "https://github.com/sumeshi/ntfsdump"
