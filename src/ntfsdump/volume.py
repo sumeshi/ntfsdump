@@ -6,6 +6,8 @@ from typing import List, Optional
 
 from ntfsdump.errors import NtfsDumpError
 from ntfsdump.logger import get_logger
+from ntfsdump.output_names import output_name, output_tree
+from ntfsdump.sparse import SparseWriter
 
 logger = get_logger()
 
@@ -107,21 +109,23 @@ class NtfsVolume:
 
         The MFT entry number is used as the discriminating suffix.
         """
-        if not target.exists():
+        if not target.exists(follow_symlinks=False):
             return target
 
-        stem = target.stem
-        suffix = target.suffix
+        def tagged(number: int) -> Path:
+            return target.with_name(
+                output_name(target.parent, target.name, f"_{number}")
+            )
 
         if mft_entry is not None:
-            candidate = target.with_name(f"{stem}_{mft_entry}{suffix}")
-            if not candidate.exists():
+            candidate = tagged(mft_entry)
+            if not candidate.exists(follow_symlinks=False):
                 return candidate
 
         counter = 1
         while True:
-            candidate = target.with_name(f"{stem}_{counter}{suffix}")
-            if not candidate.exists():
+            candidate = tagged(counter)
+            if not candidate.exists(follow_symlinks=False):
                 return candidate
             counter += 1
 
@@ -208,6 +212,7 @@ class NtfsVolume:
         temporary_path = Path(out.name)
         try:
             with out:
+                writer = SparseWriter(out)
                 offset = 0
                 while offset < size:
                     available_to_read = min(BUFF_SIZE, size - offset)
@@ -225,8 +230,9 @@ class NtfsVolume:
                             f"Unexpected EOF while reading {destination_path}: "
                             f"read {offset} of {size} bytes."
                         )
-                    out.write(data)
+                    writer.write(data)
                     offset += len(data)
+                writer.finish(offset)
             temporary_path.replace(destination_path)
         finally:
             try:
@@ -291,7 +297,9 @@ class NtfsVolume:
             if not flat:
                 target = self.__check_output_path(
                     destination_path,
-                    destination_path.joinpath(*PurePosixPath(query.lstrip("/")).parts),
+                    output_tree(
+                        destination_path, PurePosixPath(query.lstrip("/")).parts
+                    ),
                 )
                 target.mkdir(parents=True, exist_ok=True)
             for artifact in self.__list_artifacts(query):
@@ -330,8 +338,6 @@ class NtfsVolume:
             ads_attribute = None
             size = meta.size
 
-        output_name = self.__safe_filename(filename)
-
         # Flat mode joins the whole directory path into the filename
         # (e.g. "/Windows/System32/cmd.exe" -> "Windows_System32_cmd.exe")
         # so that same-name files from different directories stay apart.
@@ -345,10 +351,10 @@ class NtfsVolume:
             target = self.__check_output_path(destination_path, destination_path)
         else:
             if flat:
-                target = destination_path / flat_name
+                target = destination_path / output_name(destination_path, flat_name)
             else:
-                # Always recreate the directory tree using relative path
-                target = destination_path.joinpath(*q_path.parts[:-1], output_name)
+                parent = output_tree(destination_path, q_path.parts[:-1])
+                target = parent / output_name(parent, self.__safe_filename(filename))
             target = self.__check_output_path(destination_path, target)
             if flat or not target.is_dir():
                 target = self.__resolve_collision(target, mft_entry)

@@ -93,9 +93,16 @@ vm.vmsd
 - `--output`, `-o`: Output directory (default: current directory). An existing file is used as a file output.
 - `--output-file`: Save one file or ADS to the path given by `-o`, including a new filename.
 
-In directory output, conflicting filenames receive a unique suffix. File output
-replaces an existing file only after extraction succeeds. Failed extraction
-preserves existing files.
+In directory output, conflicting filenames receive a unique suffix. Generated
+names that exceed the destination's component limit are shortened with a
+12-digit SHA-256 prefix, retaining the extension when it fits. Use `--log`
+to keep the original queries and their output paths. An explicit output
+filename stays as supplied. Replacement happens only after extraction succeeds.
+
+Long runs of zero bytes can become holes in the output on filesystems that
+support sparse files. Logical offsets, length and bytes are preserved. This
+also applies to zero-filled data that was allocated on the source. The
+extractor still reads the entire stream to detect incomplete reads.
 
 
 #### Examples

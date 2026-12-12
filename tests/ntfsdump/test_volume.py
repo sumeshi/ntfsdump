@@ -674,3 +674,64 @@ def test_output_file_rejects_directory_and_wildcard_queries(tmp_path, query):
         make_volume(tmp_path, fs).dump_files(query, destination, output_file=True)
 
     assert destination.read_bytes() == b"existing evidence"
+
+
+def test_flat_long_names_are_stable_distinct_and_logged(tmp_path):
+    fs = FakeFSInfo()
+    prefix = "/" + ("d" * 64 + "/") * 4
+    queries = [prefix + "data.bin", prefix + "other.bin"]
+    for query in queries:
+        fs.add(query, size=1, data=b"x")
+    volume = make_volume(tmp_path, fs)
+    log = tmp_path / "output.log"
+    configure_logging(str(log))
+    first, second = tmp_path / "first", tmp_path / "second"
+    for output in (first, second):
+        for query in queries:
+            volume.dump_files(query, output, flat=True)
+
+    names = {p.name for p in first.iterdir()}
+    assert len(names) == 2
+    assert names == {p.name for p in second.iterdir()}
+    contents = log.read_text()
+    for query in queries:
+        assert query in contents
+    for name in names:
+        assert len(name) <= 255 and name.endswith(".bin")
+        assert str(first / name) in contents
+        assert (first / name).read_bytes() == b"x"
+
+
+@pytest.mark.parametrize("flat", [True, False])
+def test_full_length_name_reserves_collision_suffixes(tmp_path, flat):
+    fs = FakeFSInfo()
+    name = "a" * 251 + ".bin"
+    fs.add("/" + name, size=3, data=b"new", addr=52)
+    volume = make_volume(tmp_path, fs)
+    (tmp_path / name).write_bytes(b"old")
+    for _ in range(2):
+        volume.dump_files("/" + name, tmp_path, flat=flat)
+
+    assert (tmp_path / name).read_bytes() == b"old"
+    assert next(tmp_path.glob("*_52.bin")).read_bytes() == b"new"
+    assert next(tmp_path.glob("*_1.bin")).read_bytes() == b"new"
+    assert len(list(tmp_path.iterdir())) == 3
+
+
+def test_multibyte_filename_and_directory_respect_name_max(tmp_path, monkeypatch):
+    import os
+
+    if not hasattr(os, "pathconf"):
+        pytest.skip("POSIX pathconf test")
+    monkeypatch.setattr(os, "pathconf", lambda directory, key: 63)
+    fs = FakeFSInfo()
+    folder = "/" + "日" * 80
+    fs.add(folder, size=0, data=b"", name_type=pytsk3.TSK_FS_NAME_TYPE_DIR)
+    fs.add(folder + "/" + "本" * 80 + ".bin", size=3, data=b"new")
+    volume = make_volume(tmp_path, fs)
+    volume.dump_files(folder, tmp_path / "out")
+
+    [file] = (tmp_path / "out").glob("*/*.bin")
+    assert file.read_bytes() == b"new"
+    for part in (file.parent.name, file.name):
+        assert len(part.encode("utf-8")) <= 63
