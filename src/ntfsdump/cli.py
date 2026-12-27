@@ -34,10 +34,10 @@ examples:
   ntfsdump ./WindowsVM -s 5 -d 1 /Evidence
       combine snapshot and disk selection.
 
-  ntfsdump image.raw /$MFT --log ./case.log
+  ntfsdump image.raw '/$MFT' --log ./case.log
       enable logging to an explicit file (logging is disabled by default).
 
-  ntfsdump ./HyperVM/Disk_0.avhdx /$MFT
+  ntfsdump ./HyperVM/Disk_0.avhdx '/$MFT'
       read a Hyper-V checkpoint chain (VHDX/AVHDX) without merging it.
 """
 
