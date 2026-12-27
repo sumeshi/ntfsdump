@@ -350,8 +350,11 @@ The current directory is mounted at `/data`; the image keeps its own dependencie
 at `/app/.venv`. Pass `--output /data/dump` to ntfsdump to retain extracted files.
 
 Releases are triggered by an explicit `v<version>` tag matching
-`src/ntfsdump/__about__.py`. Tests for Python 3.13 and 3.14, both Windows and Linux
-binary builds, and the Python package build must all pass before publication.
+`src/ntfsdump/__about__.py`. After version validation, the tests, Windows and Linux
+binary builds, and Python package build run in parallel. Publication requires
+every job to pass, including the Python 3.13 and 3.14 tests.
+Source or build changes on `master` also run the binary builds to populate
+the compiler caches for future tags. Branch builds never publish artifacts.
 The release workflow uses the repository's `PYPI_TOKEN` secret for PyPI and
 attaches versioned dependency license notices to both binary archives.
 

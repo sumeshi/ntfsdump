@@ -106,3 +106,39 @@ for mode, data in {
             writer.write(data)
         print(mode, time.process_time() - start)
 ```
+
+## Parallel extraction experiment
+
+A separate prototype compared sequential extraction with two and four
+threads or processes. Each worker used its own raw image handle. The parent
+published temporary files in request order to unique destinations.
+The 102 batch runs agreed on file counts, SHA-256 digests, logical sizes and
+allocated sizes. These tests covered the raw sample only.
+
+| Workload | Serial ms | Two threads ms | Four threads ms | Runs per mode |
+|---|---:|---:|---:|---:|
+| 128 passes over 11 small files | 1,047 | 1,747 | 2,160 | 3 |
+| 512 copies of the journal data stream | 416 | 573 | 895 | 3 |
+| Eight copies of the same cached 64 MiB log file | 262 | 198 | 271 | 9 |
+
+Values are medians on the shared Linux VM. The last row uses a follow-up
+with rotating execution order after high variability in the initial trials.
+Two threads improved seven of nine log-file runs and used 26% more CPU time.
+The process pool also took longer than serial extraction for the small files
+and journal stream. Prefetching blocks slowed down both dense and sparse
+single-file copies. Extraction remains sequential. The repeated log-file
+case does not predict throughput for distinct files on cold storage.
+
+## Linux binary build
+
+Two local onefile builds with automatic link-time optimization took 136.7 s
+with a fresh Nuitka cache and 67.6 s with a warm cache. All 29 compiler
+invocations hit ccache on the second run. Both binaries were 11,393,816 bytes.
+The second binary extracted `/test_dir/file_1.txt` with the expected SHA-256
+`a7be244085e5f6c392ddae2bd069d95fe2c4caacf7357e0fb13b9d3cddeb848f`.
+
+This is one pair on a shared Linux VM using two CPUs, CPython 3.13.18,
+Nuitka 4.4.4, GCC 14 and ccache 4.12.2. Each run used a new output directory
+and the same `NUITKA_CACHE_DIR`. Hosted builds share only the compiler
+objects and include cache transfer time. The local results do not estimate
+end-to-end release time.
