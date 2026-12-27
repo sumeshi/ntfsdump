@@ -2,7 +2,7 @@
 
 [![MIT License](http://img.shields.io/badge/license-MIT-blue.svg?style=flat)](LICENSE)
 [![PyPI Version](https://img.shields.io/pypi/v/ntfsdump)](https://pypi.org/project/ntfsdump/)
-[![pytest](https://img.shields.io/github/actions/workflow/status/sumeshi/ntfsdump/test.yaml)](https://github.com/sumeshi/ntfsdump/blob/master/.github/workflows/test.yaml)
+[![CI](https://img.shields.io/github/actions/workflow/status/sumeshi/ntfsdump/ci.yaml)](https://github.com/sumeshi/ntfsdump/actions/workflows/ci.yaml)
 
 ![ntfsdump logo](https://gist.githubusercontent.com/sumeshi/c2f430d352ae763273faadf9616a29e5/raw/baa85b045e0043914218cf9c0e1d1722e1e7524b/ntfsdump.svg)
 
@@ -349,12 +349,21 @@ For Docker, run `docker build -t ntfsdump .` and
 The current directory is mounted at `/data`; the image keeps its own dependencies
 at `/app/.venv`. Pass `--output /data/dump` to ntfsdump to retain extracted files.
 
+Pushes to `develop` and `master` run the tests and build Windows and Linux
+binaries. Pull requests run the tests only. CI skips pushes and pull requests
+that change only Markdown files. New runs cancel older checks on the same ref.
+You can also run CI manually for a branch from GitHub Actions once the workflow
+is on the default branch.
+
+The `binary-windows` and `binary-linux` artifacts contain the packaged ZIPs
+and are available for seven days. Fresh runners check the version and license
+notices and exercise file extraction on a small NTFS volume without installing the
+project. Branch builds do not publish to PyPI or GitHub Releases.
+
 Releases are triggered by an explicit `v<version>` tag matching
 `src/ntfsdump/__about__.py`. After version validation, the tests, Windows and Linux
 binary builds, and Python package build run in parallel. Publication requires
 every job to pass, including the Python 3.13 and 3.14 tests.
-Source or build changes on `master` also run the binary builds to populate
-the compiler caches for future tags. Branch builds never publish artifacts.
 The release workflow uses the repository's `PYPI_TOKEN` secret for PyPI and
 attaches versioned dependency license notices to both binary archives.
 
