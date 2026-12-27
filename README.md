@@ -339,9 +339,10 @@ errors are reported on stderr.
 
 ## Development and releases
 
-Install Python 3.13 or 3.14 and `uv==0.12.23`, then run `uv sync --locked` and
+Install Python 3.13 or 3.14 and `uv==0.13.9`, then run `uv sync --locked` and
 `uv run --locked pytest`. Linux source builds require a C compiler and Python
 development headers. The tests download and verify a small public NTFS sample.
+See the [extraction benchmarks](benchmarks/README.md) for timings, output checksums and reproduction steps.
 
 For Docker, run `docker build -t ntfsdump .` and
 `docker compose run --rm app /data/sample.raw '/$MFT'`.
@@ -388,5 +389,5 @@ You may obtain, modify, and rebuild them from their upstream sources in accordan
 #### Apache-2.0
 
 - [pytsk / pytsk3](https://github.com/py4n6/pytsk) — licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
-  - Bundled version: [`pytsk3==20260715`](https://pypi.org/project/pytsk3/20260715/)
+  - Bundled version: [`pytsk3==20261210`](https://pypi.org/project/pytsk3/20261210/)
   - License text: https://github.com/py4n6/pytsk/blob/master/LICENSE

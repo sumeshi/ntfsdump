@@ -84,12 +84,14 @@ class FakeFSInfo:
 
     def __init__(self):
         self.entries = {}
+        self.open_log = []
         self.read_log = []
 
     def add(self, query: str, **kwargs):
         self.entries[query] = kwargs
 
     def open(self, query: str):
+        self.open_log.append(query)
         kwargs = self.entries.get(query)
         if kwargs is None:
             raise FileNotFoundError(f"No such entry: {query}")
@@ -126,6 +128,38 @@ def make_volume(tmp_path: Path, fs_info) -> NtfsVolume:
         end_byte=0,
         fs_info=fs_info,
     )
+
+
+@pytest.mark.parametrize("query", ["/folder", "/fol.*"])
+def test_recursive_extraction_opens_each_path_once(tmp_path, query):
+    fs = FakeFSInfo()
+    fs.add("/folder", size=0, data=b"", name_type=pytsk3.TSK_FS_NAME_TYPE_DIR)
+    fs.add("/folder/item", size=4, data=b"file")
+    fs.add("/irrelevant", size=3, data=b"out")
+
+    make_volume(tmp_path, fs).dump_files(query, tmp_path)
+
+    assert fs.open_log == ["/folder", "/folder/item"]
+    assert (tmp_path / "folder" / "item").read_bytes() == b"file"
+
+
+@pytest.mark.parametrize(
+    "name_type", [pytsk3.TSK_FS_NAME_TYPE_REG, pytsk3.TSK_FS_NAME_TYPE_DIR]
+)
+def test_named_stream_reuses_open_entry(tmp_path, name_type):
+    fs = FakeFSInfo()
+    fs.add(
+        "/item:zone",
+        name_type=name_type,
+        size=0,
+        data=b"stream",
+        attributes=[FakeAttribute(b"zone", 6)],
+    )
+
+    make_volume(tmp_path, fs).dump_files("/item:zone", tmp_path)
+
+    assert fs.open_log == ["/item:zone"]
+    assert (tmp_path / "item_zone").read_bytes() == b"stream"
 
 
 def test_dump_files_streams_in_chunks_smaller_than_buffer(tmp_path):
@@ -725,9 +759,9 @@ def test_multibyte_filename_and_directory_respect_name_max(tmp_path, monkeypatch
         pytest.skip("POSIX pathconf test")
     monkeypatch.setattr(os, "pathconf", lambda directory, key: 63)
     fs = FakeFSInfo()
-    folder = "/" + "日" * 80
+    folder = "/" + "\N{SNOWMAN}" * 80
     fs.add(folder, size=0, data=b"", name_type=pytsk3.TSK_FS_NAME_TYPE_DIR)
-    fs.add(folder + "/" + "本" * 80 + ".bin", size=3, data=b"new")
+    fs.add(folder + "/" + "\N{BLACK STAR}" * 80 + ".bin", size=3, data=b"new")
     volume = make_volume(tmp_path, fs)
     volume.dump_files(folder, tmp_path / "out")
 

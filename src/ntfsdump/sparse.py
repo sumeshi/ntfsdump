@@ -4,7 +4,19 @@ import os
 import sys
 from typing import IO
 
+_ZERO_PREFIX = bytes(256)
 _ZERO_BLOCK = bytes(4096)
+_ZERO_RUN = _ZERO_BLOCK * 16
+
+
+def _find_hole(data: bytes, start: int) -> int:
+    # A short search pattern reduces bytes.find setup cost on fragmented
+    # streams. Always verify a full block. After a false match, search for
+    # the full block directly to avoid checking many overlapping prefixes.
+    hole = data.find(_ZERO_PREFIX, start)
+    if hole < 0 or data.startswith(_ZERO_BLOCK, hole):
+        return hole
+    return data.find(_ZERO_BLOCK, hole + 1)
 
 
 def _enable_sparse(fd: int) -> bool:
@@ -42,7 +54,7 @@ class SparseWriter:
     def write(self, data: bytes) -> None:
         start = 0
         while self._enabled is not False:
-            hole = data.find(_ZERO_BLOCK, start)
+            hole = _find_hole(data, start)
             if hole < 0:
                 break
             if self._enabled is None:
@@ -51,14 +63,16 @@ class SparseWriter:
                     break
 
             if hole > start:
-                self.output.write(data[start:hole])
-            end = hole + len(_ZERO_BLOCK)
+                self.output.write(memoryview(data)[start:hole])
+            end = hole
+            while data.startswith(_ZERO_RUN, end):
+                end += len(_ZERO_RUN)
             while data.startswith(_ZERO_BLOCK, end):
                 end += len(_ZERO_BLOCK)
             self.output.seek(end - hole, os.SEEK_CUR)
             start = end
         if start < len(data):
-            self.output.write(data[start:])
+            self.output.write(memoryview(data)[start:] if start else data)
 
     def finish(self, size: int) -> None:
         if self._enabled:

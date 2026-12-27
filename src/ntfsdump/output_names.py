@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+from itertools import chain
 from pathlib import Path, PurePosixPath
 
 from ntfsdump.errors import NtfsDumpError
@@ -11,7 +12,7 @@ def _name_max(directory: Path) -> int:
     # The output tree may not exist yet. Its closest existing ancestor
     # determines the filesystem on which new components will be created.
     if hasattr(os, "pathconf"):
-        for parent in (directory, *directory.parents):
+        for parent in chain((directory,), directory.parents):
             try:
                 limit = os.pathconf(parent, "PC_NAME_MAX")
                 if limit > 0:

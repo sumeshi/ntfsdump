@@ -1,5 +1,6 @@
 """Check extracted bytes, logical length and allocation for sparse output."""
 
+import os
 from unittest.mock import Mock
 
 import pytest
@@ -48,6 +49,21 @@ def test_sparse_output(tmp_path, data, ads):
     blocks = getattr(probe.stat(), "st_blocks", None)
     if blocks is not None and blocks * 512 < len(data) // 2:
         assert target.stat().st_blocks * 512 < len(data) // 2
+
+
+@pytest.mark.parametrize("length", [4096, 65535, 65536, 65536 + 4096 + 1])
+def test_sparse_short_zero_runs_before_and_after_a_hole(tmp_path, monkeypatch, length):
+    monkeypatch.setattr(sparse, "_enable_sparse", lambda fd: True)
+    data = bytes(4095) + b"x" + bytes(length) + b"y" + bytes(256)
+    target = tmp_path / "mixed.bin"
+    with target.open("wb") as stream:
+        output = Mock(wraps=stream)
+        writer = sparse.SparseWriter(output)
+        writer.write(data)
+        writer.finish(len(data))
+
+    output.seek.assert_called_once_with(length // 4096 * 4096, os.SEEK_CUR)
+    assert target.read_bytes() == data
 
 
 def test_sparse_unsupported_writes_all_bytes(tmp_path, monkeypatch):

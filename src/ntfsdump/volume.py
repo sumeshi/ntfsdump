@@ -44,11 +44,7 @@ class NtfsVolume:
             cleaned = "/" + cleaned
         return cleaned
 
-    def __is_dir(self, query: str) -> bool:
-        f = self.fs_info.open(query)
-        return f.info.name.type == pytsk3.TSK_FS_NAME_TYPE_DIR
-
-    def __list_artifacts(self, query: str) -> List[str]:
+    def __list_artifacts(self, query: str, prefix: str = "") -> List[str]:
         results: List[str] = []
         for a in self.fs_info.open_dir(query):
             name = a.info.name.name.decode("utf-8", errors="replace")
@@ -76,7 +72,8 @@ class NtfsVolume:
                 )
                 continue
 
-            results.append(name)
+            if not prefix or name.startswith(prefix):
+                results.append(name)
         return results
 
     def __check_output_path(self, destination_path: Path, target: Path) -> Path:
@@ -267,13 +264,8 @@ class NtfsVolume:
             parent_dir, file_prefix = query[:-2].rsplit("/", 1)
             parent_dir = parent_dir or "/"
 
-            files = [
-                artifact
-                for artifact in self.__list_artifacts(parent_dir)
-                if artifact.startswith(file_prefix)
-            ]
-            for file in files:
-                newquery = str(PurePosixPath(parent_dir) / file)
+            for artifact in self.__list_artifacts(parent_dir, file_prefix):
+                newquery = str(PurePosixPath(parent_dir) / artifact)
                 self.dump_files(
                     query=newquery, destination_path=destination_path, flat=flat
                 )
@@ -281,7 +273,8 @@ class NtfsVolume:
             return
 
         try:
-            is_dir = self.__is_dir(query)
+            entry = self.fs_info.open(query)
+            is_dir = entry.info.name.type == pytsk3.TSK_FS_NAME_TYPE_DIR
         except Exception as e:
             # pytsk3 exposes no missing-path errno; use structured errors if added.
             if isinstance(e, FileNotFoundError) or (
@@ -300,6 +293,8 @@ class NtfsVolume:
         # An explicit stream query must extract that attribute, not recurse into
         # the directory and silently return unrelated child files.
         if is_dir and ":" not in PurePosixPath(query).name:
+            # Release the directory handle before descending into its children.
+            del entry
             if file_output:
                 raise NtfsDumpError("File output requires a single file or ADS query.")
             if not flat:
@@ -320,9 +315,7 @@ class NtfsVolume:
         else:
             # A regular file, or an exotic entry that is still openable:
             # a failure is reported to the caller instead of being swallowed.
-            self.__dump_file(
-                self.fs_info.open(query), query, destination_path, flat, file_output
-            )
+            self.__dump_file(entry, query, destination_path, flat, file_output)
 
     def __dump_file(
         self,
@@ -339,7 +332,8 @@ class NtfsVolume:
             # report an empty (or partial) file as a successful extraction.
             raise NtfsDumpError(f"MFT metadata was not found for the query: {query}")
         mft_entry = meta.addr
-        filename = PurePosixPath(query).name
+        q_path = PurePosixPath(query.lstrip("/"))
+        filename = q_path.name
 
         by_reference = data_attribute is not None
         if not by_reference and ":" in filename:
@@ -349,19 +343,13 @@ class NtfsVolume:
                 raise NtfsDumpError(f"Alternate data stream was not found: {query}")
         size = data_attribute.info.size if data_attribute is not None else meta.size
 
-        # Flat mode joins the whole directory path into the filename
-        # (e.g. "/Windows/System32/cmd.exe" -> "Windows_System32_cmd.exe")
-        # so that same-name files from different directories stay apart.
-        # NTFS queries have POSIX separators, independent of the host OS.
-        # In particular, a root file's ADS such as "C:review" is not a
-        # Windows drive-relative path. Sanitize its name before joining it.
-        q_path = PurePosixPath(query.lstrip("/"))
-        flat_name = self.__safe_filename("_".join(q_path.parts))
-
         if file_output:
             target = self.__check_output_path(destination_path, destination_path)
         else:
             if flat:
+                # Preserve directory names and sanitize ADS names such as
+                # "C:review" before joining with a host path on Windows.
+                flat_name = self.__safe_filename("_".join(q_path.parts))
                 target = destination_path / output_name(destination_path, flat_name)
             else:
                 parent = output_tree(destination_path, q_path.parts[:-1])
